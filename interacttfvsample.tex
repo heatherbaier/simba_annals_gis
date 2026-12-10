@@ -1,0 +1,634 @@
+% interacttfvsample.tex
+% v1.02 - September 2016
+
+\documentclass[]{interact}
+
+\usepackage{epstopdf}% To incorporate .eps illustrations using PDFLaTeX, etc.
+\usepackage{subfigure}% Support for small, `sub' figures and tables
+
+\usepackage{booktabs,tabularx,array}
+\usepackage{ragged2e} % for \RaggedRight
+\usepackage{makecell}
+\usepackage{tabularx}
+\usepackage{textgreek}
+\usepackage{multirow}
+
+\usepackage{natbib}% Citation support using natbib.sty
+% \bibpunct[, ]{(}{)}{,}{a}{}{,}% Citation support using natbib.sty
+\bibpunct[, ]{(}{)}{;}{a}{}{,}
+\renewcommand\bibfont{\fontsize{10}{12}\selectfont}% Bibliography support using natbib.sty
+
+
+
+
+\theoremstyle{plain}% Theorem-like structures
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\newtheorem{notation}{Notation}
+
+\begin{document}
+
+\articletype{ARTICLE TEMPLATE}
+
+\title{Propagating positional uncertainty through coordinate-conditioned GeoAI models with local prediction variograms}
+
+\author{\name{Heather Baier\textsuperscript{a}\thanks{CONTACT Heather Baier. Email: hbaier@asu.edu} and Dan Runfola\textsuperscript{b}} \affil{
+\textsuperscript{a}School of Geographical Sciences and Urban Planning, Arizona State University; \textsuperscript{b}Department of Data Science, William \& Mary}}
+
+\maketitle
+
+\begin{abstract}
+Spatially-aware deep learning models take geographic coordinates as inputs, yet the coordinates attached to survey and administrative data are frequently displaced or imprecise. How much a trained model’s predictions change under that imprecision is rarely measured. We introduce SIMBA (Spatial Input Model Behavior Analysis), a framework that displaces the coordinate input at controlled distances while holding imagery fixed and summarizes the resulting prediction changes at the instance and dataset level. Displacement distances are chosen to span the range of documented and plausible coordinate error. We apply SIMBA to four spatially-aware architectures across two socioeconomic prediction tasks, National Achievement Test scores in the Philippines and household wealth in Western Africa. Sensitivity differs sharply by architecture and setting. One model shifts its predictions by roughly 20 percent of its error at 15 km of displacement, while most shift by less than 10 percent and some not at all. Sensitivity is only weakly related to prediction error and cannot be inferred from architecture or accuracy alone, so it must be measured for the model and data at hand.
+\end{abstract}
+
+\begin{keywords}
+GeoAI, Model Robustness, Deep Learning, Spatial Imprecision
+\end{keywords}
+
+
+\section{Introduction}
+\label{sec1}
+
+
+GeoAI models have become increasingly central to global decision-making as their accuracy, utility and scale of deployment expand \citep{li2022geoai, sahana2022geospatial}. They now inform aid distribution, infrastructure planning, policy design, and humanitarian response \citep{UNSPIDER_GeoAI_2025}. To enhance predictive performance and spatial generalizability, recent methods embed geographic coordinates and spatial relationships directly into model architectures \citep{wu2024torchspatial, wang2024enhancing, mai2023spatial}. Yet this growing spatial integration makes model predictions functionally dependent on the coordinate input \citep{mai2022review}, creating a pathway through which errors and uncertainty in geolocation data can distort both training and inference \citep{baier2025measuring}.
+
+This is of particular concern for GeoAI applications in studies using surveys drawn from human populations. Sociodemographic datasets frequently contain locational uncertainty, arising from both intentional anonymization and unintentional geocoding error \citep{wang2022exploratory}. Global surveys such as the Demographic and Health Survey (DHS) and the Living Standards Measurement Study (LSMS) deliberately perturb household coordinates to preserve respondent privacy \citep{Burgert_et_al_2013}, whereas public health and emergency response datasets often reflect inadvertent spatial inaccuracies \citep{openshaw1989learning}. Such spatial imprecision impacts the location inputs on which these models are trained and evaluated \citep{baier2025addressing}, yet remains rarely characterized or rigorously quantified in the context of deep learning models trained using satellite imagery.
+
+Positional error has mostly been studied as a property of data, as bias in covariates extracted at displaced locations \citep{perezheydrich2016influence, warren2016influence} or as noise in the labels used to train a model \citep{burke2021using}. When a model takes coordinates as input, the same error also enters the model directly, and its effect depends on how the trained model's output varies over space. How much a coordinate error of a given size changes a trained model's prediction has not been measured for the spatially aware architectures now used in socioeconomic prediction. This study addresses that question for two forms of spatial imprecision. Survey programs such as the DHS displace locations deliberately, by documented distances, while school and other administrative records carry incidental geocoding error whose magnitude is unknown and varies from place to place. In this paper we investigate how much the predictions of spatially aware models change under coordinate errors of the size these processes introduce, how this sensitivity differs across architectures and datasets, and whether it is concentrated at particular locations or spread across the regions on which the models were trained.
+
+We quantify sensitivity with a one-at-a-time sensitivity analysis applied to the coordinate input. Holding an instance's satellite image fixed, we move its coordinate a set distance in random directions and record the change in prediction, summarizing it at each distance with the directional variogram of Variogram Analysis of Response Surfaces \citep{razavi2016new}. We express this change as a percentage of model error so that architectures and datasets can be compared on a common scale, and for the DHS we also average it over the published displacement protocol \citep{burgert2013geographic}. We compare the result with the coordinate gradient, which describes the same sensitivity in the limit of very small displacements, and with Shapley values and ablation, which describe how much a prediction depends on location relative to other locations in the region \citep{li2024geoshapley}. The analysis covers six architectures, three convolutional and three transformer-based, including two that use a pretrained global location encoder \citep{klemmer2025satclip}, trained to predict school test scores from the National Achievement Test in the Philippines and household wealth from DHS surveys in eleven West African countries.
+
+Four findings emerge. First, sensitivity to coordinate error depends strongly on both architecture and data. In the Philippines a 2~km error moved predictions by up to 7 percent of model error for the two architectures in which location conditions how the image is processed, but by less than 0.03 percent for others, a difference of more than two orders of magnitude. In West Africa every architecture was less sensitive, and displacement under the DHS protocol moved predictions by less than 2\% of model error even under the rural scheme, which is an upper bound. Second, accuracy and robustness to coordinate error did not coincide. On both datasets the most accurate model was also the most sensitive, and two models that differed only in the resolution of their location encoder differed in sensitivity by a factor of more than 30 in the Philippines. Third, the role of location in a prediction says little about how fragile that prediction is to location error. Location accounted for the equivalent of 86 to 89 percent of model error by Shapley value for the most location-dependent Philippine models and 18 to 55 percent in West Africa, far exceeding the change caused by displacements of a few kilometres. In the Philippines the schools whose predictions depended most on location were often among the least sensitive to its error. Fourth, the coordinate gradient reproduced measured sensitivity to within about 2\% for most models, but where coordinates entered the first convolutional layer it understated the effect of a 1 to 2~km error in the Philippines by a factor of 5 to 14, at distances typical of school geocoding error. Across all models, sensitivity was strongly clustered by region but no greater at recorded locations than at other locations in the same dataset.
+
+These findings bear on how spatially aware models are evaluated and used where coordinates are imprecise. They show that a model's sensitivity to coordinate error cannot be inferred from its accuracy, from the attribution of its predictions to location, or, for some architectures, from its gradient, and must instead be measured at the distances by which the coordinates are likely to be wrong. They also show that the consequences of imprecision differ between deliberate, bounded displacement and incidental geocoding error, and between architectures that use location to modulate image features and those that combine it with image features only at the output. Reporting the change in prediction at relevant error distances, relative to model error, offers a simple way to make these differences visible.
+
+\section{Related Work}
+\label{sec2}
+
+\subsection{Spatial Imprecision and Machine Learning}
+
+Spatial imprecision in the geographic coordinates attached to observations is a consequential source of input-side error in spatially aware models. When positional error propagates into statistical inference, it biases regression coefficients, inflates standard errors, and erodes statistical power \citep{griffith2007impacts}. The measured strength of spatial associations weakens as positional accuracy declines, and the magnitude of that error depends on the geocoding method used \citep{zandbergen2008comparison}. Whether such error is large enough to materially affect substantive conclusions has been a persistent question in health GIS \citep{jacquez2012research}. These errors are spatially structured and autocorrelated, which violates the independence assumptions underpinning many spatial methods and compounds downstream uncertainty \citep{zimmerman2010spatial}. Their effects propagate predictably through individual-level analyses \citep{zandbergen2012error} and vary systematically with the characteristics of the local geography \citep{cayo2003positional}. Beyond classical statistics, imprecise location labels degrade machine learning model performance directly, attenuating the recoverable relationship between exposures and outcomes \citep{mazumdar2008geocoding}.
+
+In the household surveys most often used to train socioeconomic GeoAI models, displacement is deliberate and documented. The DHS displaces urban cluster coordinates by up to 2 km and rural cluster coordinates by up to 5 km, with 1\% of rural clusters displaced by up to 10 km \citep{burgert2013geographic}. Because the displacement protocol is published, its downstream consequences can be studied directly. Displacement biases covariates extracted from rasters, with the size of the bias governed by how smoothly the underlying surface varies across the displacement radius \citep{perezheydrich2016influence}, and it biases distance-based covariates in a manner that depends on the density of the destination features \citep{warren2016influence}. Reviews of geographic masking more broadly report that analytical accuracy declines steadily as the magnitude of perturbation increases, and that no single masking technique has emerged as a standard \citep{zandbergen2014ensuring}.
+
+Machine learning approaches to poverty mapping have largely addressed displacement at the training stage. Training on coordinates jittered at the DHS radii degrades measured performance when models are evaluated against similarly displaced test data but not against unaltered data, suggesting that displacement in training labels is relatively benign for the learned function \citep{burke2021using}. Subsequent work links each displaced cluster to candidate settlements within its displacement buffer \citep{pettersson2025leveraging} or integrates over the plausible true location within geostatistical models \citep{altay2023geoadjust}, while recent efforts to attach calibrated uncertainty intervals to satellite-derived poverty maps note that their coverage guarantees do not hold for displaced clusters \citep{pettersson2026beyond}. A neural-network-based post-processing adjustment that explicitly accounts for location uncertainty without retraining improved predictive accuracy by up to 20\% in some cases, with the largest gains in urban regions \citep{baier2025addressing}.
+
+Taken together, this literature treats positional error as a property of the data, examining how it biases extracted covariates or degrades learning. Classical error propagation addresses a closely related question for fixed GIS operations, passing realizations of positional error through a known function to characterize the resulting distribution of outputs \citep{heuvelink1998error}. When that function is instead a trained model that ingests coordinates, displacement becomes an inference-time perturbation of a learned surface whose smoothness is unknown until it is measured. The consequence of a given displacement for a given model therefore depends on how strongly, and at what spatial scale, the model relies on its coordinate input.
+
+\subsection{Spatially-Aware deep learning for socioeconomic prediction}
+
+Convolutional neural networks (CNNs) trained on daytime satellite imagery can explain a substantial share of the variance in local economic outcomes \citep{jean2016combining}, and transfer learning from deep features extracted in this way has been shown to generalize effectively to poverty mapping at scale \citep{chi2022microestimates}. The approach has since been extended to road quality \citep{brewer2021predicting}, educational attainment \citep{runfola2022using}, human mobility \citep{xu2025predicting}, social unrest \citep{warnke2024predicting}, and census metrics under extreme variation in spatial scope \citep{runfola2024multi}, and multimodal frameworks have fused satellite imagery with street-level imagery and census data to improve estimates of deprivation and migration \citep{suel2021multimodal, runfola2022deep}.
+
+More recent literature has developed spatially-aware architectures that embed geographic coordinates directly into the learning process. New approaches embed point locations into learnable representations fused with image features \citep{mai2022review}, and recently TorchSpatial provided methods consolidated and benchmarked within a unified spatial representation learning framework \citep{wu2024torchspatial}. Coordinate embeddings have been enriched through spatial point pattern statistics \citep{wang2024enhancing}, contrastive pretraining aligning raw coordinates with image features \citep{mai2023csp}, global location encoders trained on satellite imagery \citep{klemmer2025satclip}, and spherical harmonic basis functions for improved coordinate fidelity across the globe \citep{russwurm2024geographic}. Beyond point encodings, graph neural networks have been developed to learn representations of polygonal and polyhedral geometries directly \citep{yu2024polygongnn, yu2025polyhedronnet}. Coordinate-conditioned hypernetworks have been used to generate convolutional weights dynamically from input coordinates and represent a form of spatially-adaptive learning \citep{baier2024spatially}. Each of these designs fixes a nominal spatial resolution through its architecture, for instance through the maximum degree of a spherical harmonic basis \citep{russwurm2024geographic}. The effective resolution at which a trained downstream model responds to its coordinate input, however, is determined jointly by the encoder, the fusion strategy, and the training data, and is rarely measured.
+
+\subsection{Sensitivity analysis and the variogram lineage}
+
+Sensitivity analysis quantifies how a model's output responds to variation in its inputs \citep{saltelli2008global}. Local methods perturb one input at a time around a reference point, screening methods average such elementary effects across the input space \citep{morris1991factorial}, and variance-based methods apportion output variance among inputs over their full range \citep{sobol2001global}. Each of these summarizes sensitivity at a single characteristic scale, and local one-at-a-time designs in particular are frequently applied to nonlinear models in ways that do not support global conclusions \citep{saltelli2019so}. Variogram Analysis of Response Surfaces (VARS) addresses the question of scale directly, characterizing a model's response through directional variograms that record half the expected squared change in output when one input is displaced by a distance $h$ with all other inputs held fixed \citep{razavi2016new}. Because the variogram is indexed by $h$, VARS captures both the magnitude and the scale of sensitivity, and its authors recover derivative-based and variance-based indices as special cases \citep{razavi2016new}. VARS has since been extended to explain machine learning models in environmental applications \citep{panigrahi2025robustness}, and a parallel strand of machine learning research reports model robustness as a curve over perturbation magnitude rather than at a single threshold \citep{gopfert2019adversarial}.
+
+SIMBA adopts the VARS estimator and applies it to an input that the sensitivity analysis literature has not examined, the geographic coordinate of a spatially-aware deep learning model. Conditioning on the observed image and displacing the two-dimensional coordinate isotropically in geodesic distance yields a variogram whose lag is measured in kilometres. That unit allows the curve to be read directly against the displacement protocols described in Section~\ref{sec2}.1, so that a general sensitivity measure becomes a test of whether a specific model is fit for use under a known positional error process.
+
+\subsection{Interpreting location in GeoAI models}
+
+Efforts to interpret geospatial deep learning models have concentrated on post-hoc attribution methods, with feature attribution and perturbation techniques being the dominant means of interpreting CNNs applied to earth-observation tasks \citep{hall2022review}. Broader appraisals of geospatial XAI find that conventional attribution outputs are poorly matched to spatial data, with most techniques unable to adequately represent the contribution of coordinates or location \citep{roussel2023geospatial, xing2023challenges}. Spatially explicit approaches have begun to address these gaps, coupling graph-based explainers to urban prediction networks \citep{liu2024explainable} and applying saliency methods to satellite-based social unrest classifiers \citep{warnke2025prediction}, and explanation signals have also been used as supervision during training to steer spatiotemporal models toward expert-annotated reasoning \citep{yu2024stes}. Model-agnostic, distance-indexed diagnostics represent a complementary direction, using spatial prediction error profiles to characterize how model performance varies with distance from training locations and expose behavior that scalar metrics conceal \citep{brenning2023spatial}.
+
+Several recent methods target location directly. GeoShapley treats the coordinates as a single joint player and measures the contribution of location by replacing the observed coordinates with samples from a background distribution \citep{li2024geoshapley}, and it has since been used to benchmark how well learned location encoders recover spatial effects across study extents \citep{kiv2026location}. Geo-SMILE relocates geographic units to randomly drawn donor locations while holding other predictors fixed and summarizes the response as a single sensitivity score for tabular models \citep{mohammadi2026geosmile}. Closest in design to the present work, the Tissot indicatrix for location encoders probes encoder outputs at fixed geodesic distances around each location to map how learned embeddings distort geographic space, leaving the consequences of that distortion for downstream predictions untested \citep{cao2026tissot}. These methods characterize either the total contribution of location or the local geometry of an embedding. None measures how far a fused model's prediction moves when only its coordinate is wrong by a given distance, which is the quantity that governs a model's exposure to positional error.
+
+Uncertainty quantification for spatial prediction has developed rapidly, yet it characterizes uncertainty in the model output and takes the coordinate input as correct. Neural-process formulations deliver probabilistic geospatial predictions with quantified output uncertainty \citep{li2024neural}, conformal prediction has been extended to spatial settings to produce coverage-guaranteed uncertainty intervals for model outputs \citep{lou2025geoconformal}, and learnable fidelity scores have been used to weight the reliability of heterogeneous spatial data sources during fusion \citep{yu2024selfconsistent}. Uncertainty quantification has further been extended to explanation maps themselves, identifying where spatial attributions are unreliable \citep{lou2025geoxcp}, and visual analytics frameworks have been developed to characterize spatial variation in model predictability \citep{luo2025understanding}. A programmatic agenda has framed uncertainty-awareness as a central design goal for trustworthy geospatial AI more broadly \citep{lou2025towards}. Across this literature, uncertainty is treated as a property of the model's output conditional on correctly specified inputs rather than as error in the coordinate input propagated through the model.
+
+To our knowledge, no prior work measures how the predictions of a trained model that ingests both imagery and coordinates change as the coordinate alone is displaced across a range of geographic distances, nor reads that response against the displacement radii that surveys such as the DHS publish. Attribution methods report how much location contributes, encoder diagnostics report how embeddings deform, and error-propagation studies report how displacement degrades covariates or training. SIMBA connects these strands by treating the trained model as the function through which positional error propagates.
+
+
+\section{Methods}
+\label{sec3}
+
+\subsection{Problem setup}
+\label{sec3.1}
+
+We consider a trained model $f$ that predicts an outcome $\hat{y} = f(I, c)$ from a satellite image $I$ and a geographic coordinate $c = (\phi, \lambda)$ of latitude and longitude. Our question is how much $\hat{y}$ changes when the coordinate is wrong by a distance $h$ while the image is unchanged. Holding the image fixed isolates the model's response to spatial input.
+
+In practice a coordinate error often affects both inputs, since imagery is usually extracted around the recorded coordinate, so that a misplaced observation is paired with imagery of the wrong place as well as the wrong coordinate value. The change in prediction that results combines two distinct effects. The first arises through the image and depends on how much the landscape itself changes over the error distance. It is a property of the place rather than of the model, shared by any model that uses imagery, and its consequences for covariates extracted at displaced locations have been studied directly \citep{perezheydrich2016influence}. The second arises through the coordinate input and depends on how the model has learned to use location. It is the property that distinguishes spatially aware architectures from one another and from models that use imagery alone, and it is the additional exposure to positional error that a modeller accepts by supplying coordinates as an input. Displacing both inputs together would confound the two, so that a model could appear sensitive because the landscape around an observation is heterogeneous rather than because of how the model uses its coordinates. We therefore hold the image fixed and vary only the coordinate, following the standard design of one-at-a-time sensitivity analysis, in which one input is varied while the others are held constant \citep{saltelli2008global, razavi2016new}. The measurement isolates the coordinate effect for every architecture under identical conditions, and the composite effect of misplacing both inputs is discussed in Section~\ref{sec6.4}.
+
+We consider two forms of coordinate error. In the DHS, cluster locations are displaced deliberately according to a published protocol, so the distribution of errors is known. In administrative records such as school locations, coordinates carry incidental geocoding error whose magnitude is undocumented and varies from place to place. We therefore report sensitivity across a range of error distances for both datasets (Section~\ref{sec3.2}), and for the DHS we additionally average it over the known displacement distribution (Section~\ref{sec3.3}).
+
+\subsection{Variogram-based sensitivity analysis}
+\label{sec3.2}
+
+Variogram Analysis of Response Surfaces (VARS) characterizes a model's sensitivity to an input with a directional variogram, half the expected squared change in the model's output when that input is moved by a distance $h$ and all other inputs are held fixed \citep{razavi2016new}. Because the variogram is indexed by $h$, it describes sensitivity across the full range of scales rather than at a single step size, and \citet{razavi2016new} show that derivative-based (Morris) and variance-based (Sobol') sensitivity measures arise from it as limiting cases at small and large $h$. The variogram can be evaluated conditionally on fixed values of the remaining inputs, giving a separate directional variogram for each cross section of the input space, and when sensitivity is assumed to be the same in every direction it reduces to a function of distance alone, which \citet{razavi2016new} term the overall variogram.
+
+We apply VARS to the coordinate input. Each test instance $x$ defines a cross section, with its image $I_x$ as the fixed remaining input. Because positional error has no preferred direction, we use the overall variogram, averaging over direction by displacing the coordinate exactly $h$ kilometres along $m$ bearings drawn uniformly at random and moving along great circles on a sphere of radius 6,371~km to obtain displaced coordinates $c_{x,j}(h)$. Where VARS averages over all pairs of points separated by $h$ along a cross section, we anchor every pair at the recorded coordinate, since the question is how far the prediction moves from the one the model produces at that coordinate. The local semivariance at distance $h$ is
+
+\begin{equation}
+\gamma_x(h) = \frac{1}{2m} \sum_{j=1}^{m} \left[ f\big(I_x, c_{x,j}(h)\big) - f(I_x, c_x) \right]^2 ,
+\label{eq:local}
+\end{equation}
+
+and its mean over the $N$ test instances, $\bar{\gamma}(h) = N^{-1} \sum_x \gamma_x(h)$, is the global semivariance. We evaluate both at $h \in \{0.25, 1, 2, 5, 10, 15\}$~km with $m = 16$.
+
+Because $2\bar{\gamma}(h)$ is a mean squared change in prediction, its square root is the root mean square amount by which predictions move, in the units of the outcome. To compare models and datasets with different outcome scales, we express it as a percentage of each model's test RMSE,
+
+\begin{equation}
+S(h) = 100 \times \frac{\sqrt{2\bar{\gamma}(h)}}{\mathrm{RMSE}} .
+\label{eq:shift}
+\end{equation}
+
+A value of $S(h) = 5$ means that a coordinate error of $h$ moves predictions by about 5 percent of the model's typical error. We compute $S(h)$ with 95 percent confidence intervals from 1,000 bootstrap resamples of test instances, drawn with replacement.
+For the Philippine school data, where the magnitude of geocoding error is unknown, $S(h)$ across the full range of distances is the primary measure of sensitivity.
+
+\subsection{Propagating a known displacement distribution}
+\label{sec3.3}
+
+When the distribution of an input error is known, the expected error it induces in a model's output can be obtained by averaging the model's response over that distribution, the principle underlying Monte Carlo error propagation in GIS \citep{heuvelink1998error}. The DHS displaces each cluster in a uniformly random direction by a distance drawn uniformly between zero and a maximum of 2~km for urban clusters and 5~km for rural clusters, with a further 1 percent of rural clusters displaced by up to 10~km \citep{burgert2013geographic}. Most clusters are therefore moved less than the maximum, and the change in prediction that masking actually causes is the average over all the distances a cluster could have been moved, weighted by how likely each distance is under the protocol.
+
+Because each $\gamma_x(h)$ already averages over direction, only the distance needs to be averaged. Since $\gamma_x(h)$ is measured at six distances, we first fill in the values between them with a straight line between neighbouring distances on logarithmic axes, so that every distance from zero to the maximum is covered. We then average the squared change in prediction $2\gamma_x(h)$ over the protocol's distribution of distances $D$, average across clusters, and take the square root, in the same way that RMSE averages squared errors before taking the square root,
+
+\begin{equation}
+S_D = 100 \times \frac{1}{\mathrm{RMSE}} \sqrt{ \frac{1}{N} \sum_{x} \mathbb{E}_{h \sim D}\big[ 2\gamma_x(h) \big] } .
+\label{eq:scheme}
+\end{equation}
+
+$S_D$ is the typical amount by which DHS displacement moves a model's predictions, as a percentage of the model's error, and we also report it for the median and 90th-percentile cluster. We compute $S_D$ under both schemes. The rural scheme moves clusters further and gives an upper bound for any mix of urban and rural clusters, while the urban scheme gives a lower bound. No comparable distribution describes the error in the Philippine school coordinates, so this calculation applies to the DHS data only.
+
+\subsection{Derivative-based local sensitivity}
+\label{sec3.4}
+
+The partial derivative of a model's output with respect to an input, evaluated at a point, is the standard measure of local sensitivity \citep{saltelli2008global}, and for differentiable models it is obtained directly by automatic differentiation. As $h$ approaches zero, the VARS directional variogram becomes proportional to the expected squared partial derivative, $\gamma(h) \approx \tfrac{1}{2} h^2\, \mathbb{E}\big[(\partial y / \partial x)^2\big]$ \citep{razavi2016new}, so the gradient describes the same sensitivity as the variogram in the limit of very small displacements. We compute the coordinate gradient for each test instance by differentiating the prediction with respect to latitude and longitude at the recorded coordinate, with the image fixed, and convert it from degrees to kilometres to obtain $g_x$, the rate of change of the prediction per kilometre north and east.
+
+If the prediction surface is approximately planar within distance $h$ of the recorded coordinate, moving the coordinate by $h$ along a random bearing changes the prediction by $h\,|g_x| \cos\theta$, and Equation~\ref{eq:local} reduces to
+
+\begin{equation}
+\gamma_x^{\mathrm{grad}}(h) = \frac{|g_x|^2 h^2}{4} ,
+\label{eq:grad}
+\end{equation}
+
+since the mean of $\cos^2\theta$ over uniformly distributed bearings is one half.\footnote{The factor of one quarter combines the one half in Equation~\ref{eq:local} with the mean of $\cos^2\theta$. It assumes uniformly distributed bearings and a gradient expressed per kilometre of ground distance, both of which hold in our implementation.} The gradient therefore predicts a change in prediction that grows in direct proportion to distance. To assess at which distances this holds, we compute the ratio of measured to gradient-predicted semivariance,
+
+\begin{equation}
+G(h) = \frac{\bar{\gamma}(h)}{\overline{\gamma^{\mathrm{grad}}}(h)} = \frac{\sum_x \gamma_x(h)}{\sum_x |g_x|^2 h^2 / 4} ,
+\label{eq:gradcheck}
+\end{equation}
+
+with 95 percent bootstrap confidence intervals over test instances (1,000 resamples for the curves in Figure~\ref{fig:fidelity} and 2,000 for the values reported in Table~\ref{tab:shape}). A ratio near one indicates that the gradient describes the model's response at that distance. A ratio above one indicates that the prediction changes more than the gradient suggests, as when the surface is flat at the recorded coordinate but changes abruptly nearby, and a ratio below one indicates that the gradient overstates the change, as when the surface levels off with distance.
+
+\subsection{Shapley attribution and ablation of location}
+\label{sec3.5}
+
+Shapley values attribute a prediction to its inputs by averaging each input's marginal contribution over all orderings in which inputs can be added, relative to a background distribution. GeoShapley extends this to spatial models by treating location as a single joint player and separating a main location effect from its interactions with other inputs \citep{li2024geoshapley}. We use the exact two-player case, with the image and the location as the players and a background set $B$ of 64 instances drawn from the training split. Writing $v(\varnothing) = \mathbb{E}_B[f(I_b, c_b)]$, $v(\mathrm{img}) = \mathbb{E}_B[f(I_x, c_b)]$ and $v(\mathrm{loc}) = \mathbb{E}_B[f(I_b, c_x)]$, the location Shapley value is
+
+\begin{equation}
+\varphi_{\mathrm{loc}} = \tfrac{1}{2}\left[ v(\mathrm{loc}) - v(\varnothing) \right] + \tfrac{1}{2}\left[ f(I_x, c_x) - v(\mathrm{img}) \right] ,
+\label{eq:shapley}
+\end{equation}
+
+the sum of the main location effect $v(\mathrm{loc}) - v(\varnothing)$, which corresponds to the GEO term of GeoShapley, and half of the image and location interaction. Location ablation is the change in prediction when the recorded coordinate is replaced by background coordinates, $f(I_x, c_x) - v(\mathrm{img})$. We report the root mean square of each over test instances as a percentage of RMSE. Both measures compare a prediction with predictions at other locations across the study region, typically hundreds of kilometres away, whereas the variogram in Section~\ref{sec3.2} compares it with predictions a few kilometres away.
+
+\subsection{Location-randomized reference test and spatial autocorrelation}
+\label{sec3.6}
+
+To assess whether a model is more sensitive at an instance's recorded location than elsewhere in the region, we use a Monte Carlo test, comparing each observed $\gamma_x(h)$ with its distribution under a reference process. For each instance we draw $R = 100$ locations $\tilde{c}_{x,r}$ from the coordinates of all other instances in the dataset, across the training, validation and test splits, excluding any within 15~km of $c_x$, the largest displacement distance evaluated. We then compute $\gamma_{x,r}(h)$ by applying Equation~\ref{eq:local} around each reference location with the same image, measuring every change from that location's own prediction $f(I_x, \tilde{c}_{x,r})$. Drawing reference locations from the dataset keeps them on land and within the region on which the model was trained, and the exclusion distance ensures that no reference location falls within the displacement range of the instance itself. The one-sided empirical p-value, with the correction that prevents a p-value of zero \citep{phipson2010permutation}, % NEW key
+is
+
+\begin{equation}
+p_x(h) = \frac{1 + \#\{ r : \gamma_{x,r}(h) \geq \gamma_x(h) \}}{R + 1} ,
+\label{eq:pvalue}
+\end{equation}
+
+and we control the false discovery rate across instances at each distance with the Benjamini--Hochberg procedure at $q = 0.05$ \citep{benjamini1995controlling}. % NEW key
+The test asks whether sensitivity at a recorded location exceeds sensitivity at arbitrary locations in the same region. Whether a model uses its coordinate input at all is measured by $S(h)$ and by the coordinate permutation check described in Section~\ref{sec4.3}.
+
+To describe where sensitivity is concentrated, we compute Moran's $I$ \citep{moran1950notes} % NEW key
+of $\log \gamma_x(h)$ at each distance, using row-standardized weights on each instance's eight nearest neighbours by great-circle distance and a one-sided permutation test with 999 permutations. Instances with $\gamma_x(h) = 0$ are excluded.
+
+% ---------------------------------------------------------------------
+% TABLE 1 -- settings
+% ---------------------------------------------------------------------
+\begin{table}[t]
+\centering
+\caption{Settings used in all experiments.}
+\label{tab:simba_settings}
+\begin{tabular}{ll}
+\toprule
+Setting & Value \\
+\midrule
+Displacement distances $h$ & 0.25, 1, 2, 5, 10, 15 km \\
+Bearings per distance $m$ & 16, uniform at random, great-circle offsets \\
+Reporting units & $\sqrt{2\gamma}$ as \% of model RMSE \\
+Displacement distributions (DHS only) & Urban 0--2 km; rural 0--5 km, 1\% 0--10 km \\
+Reference locations $R$ & 100, from all dataset coordinates $\geq$ 15 km away \\
+Multiple-testing correction & Benjamini--Hochberg, $q = 0.05$, per distance \\
+Shapley and ablation background & 64 training instances \\
+Moran's $I$ weights & 8 nearest neighbours, row-standardized, 999 permutations \\
+Bootstrap resamples & 1,000 (figures), 2,000 (tables), test instances with replacement \\
+Precision & float32, TF32 disabled \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------
+% FIGURE 1 -- schematic (to be drawn)
+% ---------------------------------------------------------------------
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/schematic.pdf}
+\caption{Measuring sensitivity to coordinate error. (a) For each test instance the image is held fixed and the coordinate is moved a distance $h$ along random bearings. (b) Half the mean squared change in prediction at each distance gives the local semivariance $\gamma_x(h)$, reported as a shift relative to model error. (c) The coordinate gradient predicts a shift proportional to distance, which matches the measured shift when the prediction surface is smooth and misses it when the surface changes abruptly near the recorded coordinate.}
+\label{fig:schematic}
+\end{figure}
+
+\section{Experiments}
+
+\subsection{Datasets}
+
+To evaluate SIMBA, we conducted experiments on two socioeconomic prediction tasks whose coordinates carry different kinds of spatial error, household wealth from the Demographic and Health Surveys (DHS) in West Africa and school-level National Achievement Test (NAT) scores in the Philippines. Both outcomes are geolocated at the community or school level, but their coordinate error differs in origin and in how well it is characterized. DHS coordinates are deliberately displaced by documented amounts, while NAT school coordinates carry incidental error of unknown magnitude. For DHS, evaluating SIMBA at the published displacement distances measures how much of each model's output is uncertain because of error already present in the data. For NAT, where no error model exists, we apply the same displacement schemes as a realistic reference scenario, so that the two datasets are evaluated on a common scale. Datasets with known or suspected coordinate error are the setting in which sensitivity to coordinate error carries practical consequence, since a model that depends heavily on location is unaffected by that dependence when its coordinates are accurate. Table~\ref{tab:data} summarizes both datasets.
+
+\subsubsection{Demographic and Health Surveys (DHS)}
+\label{sec4.1.1}
+
+The DHS is a widely used source of household-level socioeconomic indicators in low- and middle-income countries. For this study we predicted the DHS Wealth Index, a relative indicator of household socioeconomic status constructed from asset ownership and housing characteristics \citep{rutstein2004dhs}, averaged across the households sampled within each enumeration area (cluster) and mean-normalized. % CHECK: describe the normalization exactly (labels have mean 0.00, SD 0.18, range -0.49 to 0.87)
+Our data comprise 12,671 clusters from 28 surveys conducted between 2003 and 2021 in 11 West African countries (Burkina Faso, The Gambia, Ghana, Guinea, Liberia, Mali, Niger, Nigeria, Senegal, Sierra Leone and Togo). Because the Wealth Index is constructed separately for each survey, values are relative within a survey and are not strictly comparable across countries or years, a limitation shared by most multi-country studies that pool DHS rounds \citep{burke2021using}.
+
+The DHS intentionally perturbs, or geomasks, cluster locations to protect respondent privacy. Each released cluster coordinate is displaced in a random direction by up to 2~km in urban areas and up to 5~km in rural areas, with a further randomly selected 1\% of rural clusters displaced by up to 10~km \citep{burgert2013geographic}. Each cluster contributes one instance, pairing the released cluster coordinate and the satellite image centered on it with the cluster-level Wealth Index as the label. % CHECK: confirm the _1 image is the one at the released coordinate
+The true location of every instance therefore lies within a known distance of its recorded coordinate, and the label itself is attached to a displaced position. This makes the DHS protocol a direct reference for SIMBA, since the displacement distances it evaluates are those by which the training and test coordinates are already wrong.
+
+\subsubsection{Philippines National Achievement Test (NAT)}
+\label{sec4.1.2}
+
+The second dataset consists of school-level mean scores from the 2016 National Achievement Test in the Philippines \citep{runfola2022using}. Unlike the DHS, the imprecision in this dataset is not intentionally introduced but emerges from the inaccuracy of published school coordinates. Many schools are recorded only approximately, with coordinate errors arising from manual reporting, outdated records, or placement at an administrative centroid rather than the school grounds, and the magnitude of this error is not documented. Imprecision of this kind distorts predictions when a school is misplaced relative to nearby features such as roads, built-up density or land cover. The dataset spans 5,057 schools across central and southern Luzon, including Metro Manila and the surrounding provinces.
+
+The magnitude of this error is not documented for the NAT data, but evidence from comparable records indicates its likely range. Geocoded school locations in the United States carry positional errors of a few hundred metres, with 95th-percentile errors of roughly 200 to 300~m depending on the reference data used \citep{zandbergen2007error}. Administrative school records in middle-income settings are less precise. In an audit of 2,530 schools in South Africa, about half of the coordinates in the national education management information system were within 100~m of the verified location, a further 17 percent were between 100~m and 1~km away, and about 4 percent were more than 1~km away, with errors arising from approximate capture, coordinates that did not correspond to any building, and the absence of formal addresses in rural areas \citep{hankel2017study}. Coordinates assigned to the centre of a town or administrative unit rather than to the school itself produce errors of several kilometres. The distances evaluated here therefore span the bulk of plausible error at 0.25 to 1~km, the tail associated with centroid placement at 2 to 5~km, and an extreme case comparable to a school recorded in the wrong municipality at 10 to 15~km.
+
+\subsubsection{Satellite Imagery}
+Imagery for both datasets was drawn from Planet monthly basemaps, using second-quarter composites as the least cloud-affected imagery available for these regions. For the NAT data we used the Q2 2016 composite, matching the year of the assessment. For the DHS data we used the Q2 2022 composite for all surveys, so imagery postdates the survey by between 1 and 19 years. Any change in the landscape over that interval adds noise to the relationship between image and label but does not affect the coordinate input, which is the subject of SIMBA. For each instance we extracted a single $256 \times 256$ pixel patch covering a 1~km buffer centered on its recorded coordinate, which all models resize to $224 \times 224$ pixels.
+
+% % ---------------------------------------------------------------------
+% % TABLE 2 -- data half (the model half goes in Section 4.2)
+% % ---------------------------------------------------------------------
+% \begin{table}[t]
+% \centering
+% \caption{Summary of the two datasets. Shifts under the DHS displacement schemes are reported for both datasets. For NAT the schemes are a reference scenario, since NAT coordinates are not deliberately displaced.}
+% \label{tab:data}
+% \begin{tabular}{lll}
+% \toprule
+%  & DHS West Africa & Philippines NAT \\
+% \midrule
+% Outcome & Cluster mean Wealth Index & School mean NAT score \\
+% Unit & Survey cluster & School \\
+% Coverage & 11 countries, 28 surveys & Central and southern Luzon \\
+% Survey years & 2003--2021 & 2016 \\
+% Instances & 12,671 & 4,815 \\
+% Train / validation / test & 10,136 / 1,267 / 1,268 & 3,852 / 481 / 482 \\
+% Outcome mean (SD) & 0.00 (0.18) & 142.8 (31.4) \\
+% Coordinate error & Deliberate, documented & Incidental, undocumented \\
+% Displacement & Urban $\leq$ 2 km, rural $\leq$ 5 km (1\% $\leq$ 10 km) & None documented \\
+% Imagery & Planet basemap, Q2 2022 & Planet basemap, Q2 2016 \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+
+
+
+
+\subsection{Model architectures}
+\label{sec4.2}
+
+We evaluated six architectures that predict NAT scores or wealth from a satellite image and its recorded coordinates (Table~\ref{tab:models}). They were chosen to vary two properties that determine how a coordinate can influence a prediction, the point in the network at which the coordinate enters and the way it is encoded before it does. Three are convolutional networks built on an ImageNet-pretrained ResNet-18 \citep{he2016deep}, and three are Vision Transformers built on an ImageNet-pretrained ViT-S/16 \citep{dosovitskiy2021image}.
+
+The convolutional models encode coordinates directly from latitude and longitude, while the transformer models use SatCLIP's location encoder \citep{klemmer2025satclip}, which represents a coordinate with spherical harmonics up to a maximum degree $L$ followed by a sinusoidal representation network, pretrained to match locations with Sentinel-2 imagery across the globe. The SatCLIP encoder is held frozen in every model, so differences between the transformer models arise from where its embedding enters rather than from how it is trained.
+
+\begin{itemize}
+    \item \textbf{LateFusion}. Latitude and longitude, in degrees, are passed through a small fully connected network (two layers of 64 and 32 units with ReLU activations) and concatenated with the pooled ResNet-18 image features before a final linear prediction layer. The coordinate influences only this last layer and cannot modulate how the image is processed.
+    \item \textbf{BiasField}. Latitude and longitude, scaled to $[-1, 1]$, are mapped by a two-layer network to a vector with the same dimension as the pooled image features, which is scaled by a learned weight and added to those features before the final linear layer. Like LateFusion it acts at the head of the network, but through an additive shift of the image representation rather than through concatenation.
+    \item \textbf{CoordConv}. Latitude and longitude, scaled to $[-1, 1]$, are broadcast as two constant channels and concatenated with the three image bands at the input, with the first convolution widened to accept them. Following the CoordConv design \citep{liu2018intriguing}, this lets location condition feature extraction from the first layer onward. Unlike the original formulation, which supplies pixel positions within the image, the added channels here carry the instance's geographic coordinate, so every pixel of a patch receives the same value.
+    \item \textbf{ViT-SatCLIP L10} and \textbf{ViT-SatCLIP L40}. The ViT class-token embedding and the SatCLIP location embedding are each layer-normalized, concatenated, and passed through a two-layer prediction head (256 hidden units, GELU activation, dropout of 0.1). The two variants differ only in the resolution of the location encoder, with $L = 10$ and $L = 40$ corresponding to SatCLIP's coarse and fine pretrained models. Comparing them isolates the effect of coordinate encoding while holding the architecture fixed.
+    \item \textbf{ViT CoordToken}. The SatCLIP $L = 40$ embedding is projected by a two-layer network to the transformer's token dimension and inserted as an additional token after the class token, with its own learned position embedding. Because every image patch can attend to this token in every layer, location can condition the image representation throughout the network rather than only at the head. Predictions are made from the class token with the same head as the late-fusion transformers.
+\end{itemize}
+
+Together these designs span coordinate entry at the input (CoordConv), throughout the network through attention (CoordToken) and at the head by concatenation (LateFusion and the two ViT-SatCLIP models) or addition (BiasField), and they include two models that share an architecture but differ only in encoding.
+
+\subsection{Training and evaluation}
+\label{sec4.3}
+
+All models were trained using and 80,10,10 split for training,valdiation and testing sets, for 200 epochs with a batch size of 64 on NVIDIA L40S GPUs, using the Adam optimizer with a learning rate of $10^{-5}$ and a mean absolute error loss. The checkpoint with the lowest validation loss was used for evaluation. Images were resized to $224 \times 224$ pixels. During training they were augmented with random horizontal and vertical flips, rotations of up to 20 degrees, color jitter, occasional Gaussian blur and random erasing..
+
+We report the coefficient of determination ($R^2$), root mean squared error (RMSE) and mean absolute error (MAE) on the test set. As a direct check of whether each model uses its coordinate input at all, we also report test MAE after randomly permuting coordinates across test instances while leaving each image in place. A model that ignores location is unaffected by this permutation, while one that relies on it loses accuracy in proportion to that reliance. SIMBA was then applied to every test instance with the settings in Table~\ref{tab:simba_settings}, and coordinate gradients, Shapley values and ablation effects were calculated on the same instances (Section~\ref{sec3}).
+
+% =====================================================================
+% Section 5 Results -- redraft 10 Dec 2026
+% Order follows Section 3. Philippines first where both datasets appear.
+% Numbers from heatherbaier/simba master (commit 1640047):
+%   tables/paper/*, tables/*/table3_global_ps.csv, tables/*/baseline_agreement.csv,
+%   tables/*/baseline_magnitudes.csv, tables/*/morans_i.csv, tables/*/table5_spearman.csv
+% Figure changes still needed (parked): drop slope guides on Figure 2; redraw
+% both maps (Figure 5) at a fixed 2 km distance; renumber Shapley figure to 4.
+% Items marked % CHECK need Heather to confirm.
+% =====================================================================
+
+\section{Results}
+\label{sec5}
+
+\subsection{Accuracy and use of the coordinate input}
+\label{sec5.1}
+
+Table~\ref{tab:accuracy} reports test-set accuracy for the six architectures. In the Philippines the two models in which location conditions how the image is processed were the most accurate, ViT CoordToken with an $R^2$ of 0.46 and CoordConv with 0.42, while in West Africa the three transformer models were the most accurate, with $R^2$ between 0.64 and 0.66 against 0.58 to 0.62 for the convolutional models. Permuting coordinates across test instances shows how much each model uses its coordinate input. ViT CoordToken and CoordConv lost the most accuracy, with MAE rising by 67 to 68 percent in the Philippines and by 33 to 42 percent in West Africa, while BiasField and ViT-SatCLIP L10 in the Philippines were almost unaffected. LateFusion in the Philippines was entirely unaffected, because its coordinate branch produced the same output for every school. Its coordinates enter as raw degrees through ReLU layers, and for the narrow range of latitudes and longitudes in the Philippine data the branch converged to a constant. % CHECK: likely cause; confirm before keeping this sentence
+We retain this model as a reference for a model that accepts coordinates but does not use them.
+
+\begin{table}[t]
+\centering
+\caption{Test-set accuracy. $\Delta$MAE is the percentage increase in MAE when coordinates are permuted across test instances with images held in place. RMSE and MAE are in NAT score points for the Philippines and Wealth Index units for West Africa.}
+\label{tab:accuracy}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{Philippines NAT ($N = 482$)} & \multicolumn{4}{c}{DHS West Africa ($N = 1{,}268$)} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Model & $R^2$ & RMSE & MAE & $\Delta$MAE (\%) & $R^2$ & RMSE & MAE & $\Delta$MAE (\%) \\
+\midrule
+LateFusion      & 0.30 & 27.6 & 21.2 &  0.0 & 0.60 & 0.115 & 0.084 & 14.3 \\
+BiasField       & 0.18 & 29.8 & 23.0 &  0.2 & 0.58 & 0.118 & 0.087 &  3.6 \\
+CoordConv       & 0.42 & 25.1 & 19.2 & 66.9 & 0.62 & 0.112 & 0.078 & 33.1 \\
+ViT-SatCLIP L10 & 0.37 & 26.2 & 20.2 &  0.2 & 0.64 & 0.108 & 0.079 & 20.8 \\
+ViT-SatCLIP L40 & 0.32 & 27.1 & 20.9 & 10.6 & 0.64 & 0.109 & 0.078 & 30.2 \\
+ViT CoordToken  & \textbf{0.46} & \textbf{24.3} & \textbf{18.5} & 67.7 & \textbf{0.66} & \textbf{0.105} & \textbf{0.074} & 41.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Prediction change across coordinate error distances}
+\label{sec5.2}
+
+Figure~\ref{fig:variograms} shows the prediction shift $S(h)$ for every model as the coordinate error increases from 0.25 to 15~km. In the Philippines, where the magnitude of school geocoding error is unknown, this range spans errors from a misplaced building to a school recorded in the wrong municipality. Sensitivity differed by more than two orders of magnitude across architectures trained on the same data. A 2~km error moved the predictions of ViT CoordToken by 7.0 percent of model error and those of CoordConv by 5.6 percent, against 0.55 percent for ViT-SatCLIP L40, less than 0.03 percent for BiasField and ViT-SatCLIP L10, and zero for LateFusion. In West Africa every architecture was less sensitive, and the same 2~km error moved predictions by between 0.09 percent (BiasField) and 1.3 percent (ViT CoordToken) of model error, rising to between 0.22 and 3.2 percent at 5~km.
+
+Two further patterns held on both datasets. First, the most accurate model, ViT CoordToken, was also the most sensitive, so higher accuracy came with greater sensitivity to coordinate error rather than less. Second, encoding alone changed sensitivity substantially. ViT-SatCLIP L10 and L40 share an architecture and differ only in the resolution of their location encoder, yet at 2~km L40 shifted by about 32 times as much as L10 in the Philippines (0.55 against 0.017 percent) and by 2.7 times as much in West Africa (0.54 against 0.20 percent). Every curve increased steadily with distance, and the bootstrap intervals were narrow relative to the differences between models. Full semivariance values are reported in Appendix Table~A1.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/variograms.pdf}
+\caption{Prediction shift $S(h)$ against coordinate error distance $h$, as a percentage of model RMSE, on logarithmic axes, with 95\% bootstrap bands over test instances. Dotted lines mark 2 and 5~km, the maximum DHS displacements for urban and rural clusters. PHL LateFusion is not drawn because its shift is zero at every distance.}
+\label{fig:variograms}
+\end{figure}
+
+\subsection{Prediction change under the DHS displacement protocol}
+\label{sec5.3}
+
+For the West African models, averaging over the DHS displacement protocol gives the change in prediction that geomasking itself introduces (Table~\ref{tab:displacement}). Under the rural scheme, an upper bound for any mix of urban and rural clusters, the expected shift ranged from 0.13 percent of model error for BiasField to 1.85 percent for ViT CoordToken, and under the urban scheme from 0.05 to 0.73 percent. Even the 90th-percentile cluster shifted by less than 2.5 percent of model error for every architecture. Shifts were concentrated in a minority of clusters for the more sensitive models, with ViT CoordToken's median cluster shifting by 0.70 percent against a root mean square of 1.85 percent. Deliberate displacement at the scale of the DHS protocol therefore contributes little to the prediction error of these models.
+
+\begin{table}[t]
+\centering
+\caption{Expected prediction shift for the West African models under the DHS displacement protocol, as a percentage of model RMSE. Urban displaces coordinates by up to 2~km and rural by up to 5~km, with 1\% of clusters by up to 10~km, uniformly in distance and direction \citep{burgert2013geographic}. Because cluster urban or rural status was not retained, the two schemes bound the shift expected under the true mix of clusters. Shift is the root mean square over the 1,268 test clusters, and Median and P90 are the median and 90th-percentile cluster under the rural scheme.}
+\label{tab:displacement}
+\begin{tabular}{lrrrr}
+\toprule
+ & Urban & \multicolumn{3}{c}{Rural} \\
+\cmidrule(lr){2-2}\cmidrule(lr){3-5}
+Model & Shift & Shift & Median & P90 \\
+\midrule
+LateFusion      & 0.16 & 0.42 & 0.31 & 0.61 \\
+BiasField       & 0.05 & 0.13 & 0.04 & 0.23 \\
+CoordConv       & 0.22 & 0.52 & 0.29 & 0.80 \\
+ViT-SatCLIP L10 & 0.12 & 0.30 & 0.24 & 0.44 \\
+ViT-SatCLIP L40 & 0.31 & 0.78 & 0.57 & 1.20 \\
+ViT CoordToken  & 0.73 & 1.85 & 0.70 & 2.45 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Agreement with the coordinate gradient}
+\label{sec5.4}
+
+Table~\ref{tab:gradcheck} and Figure~\ref{fig:gradcheck} compare the measured semivariance with the semivariance predicted from the coordinate gradient. For LateFusion, BiasField and both ViT-SatCLIP models on both datasets, and for ViT CoordToken in West Africa, the ratio $G(h)$ stayed within a few percent of one at every distance from 0.25 to 15~km, so the gradient alone described how these models respond to coordinate error. Two models departed from this pattern. For CoordConv in the Philippines the measured change was 13.6 times larger than the gradient predicted at 1~km and 5.1 times larger at 2~km, and the two converged only beyond 10~km. At 0.25~km, CoordConv's prediction did not change at all for 287 of the 482 schools, while changing substantially for others, a response that is flat at the recorded coordinate and changes abruptly nearby. % CHECK: confirm this is model behavior and not an artifact
+CoordConv in West Africa showed the same pattern in milder form, with a ratio of 1.3 at 1~km. ViT CoordToken in the Philippines departed in the opposite direction. The gradient was accurate up to 2~km but overstated the change at longer distances, with ratios of 0.88 at 5~km and 0.55 at 15~km, indicating a response that levels off with distance.
+
+The gradient therefore suffices for models whose prediction surface is smooth at the scale of the error, which in our results includes every model that combines location with image features only at the output. Where location conditions image processing from the first layer, the gradient misstated the effect of coordinate error by up to an order of magnitude, and for CoordConv in the Philippines it did so at distances of 1 km or less, within the range of error typical of administrative school records, and most strongly at 0.25 km. Neither departure could be anticipated from accuracy or from the gradient itself.
+
+\begin{table}[t]
+\centering
+\caption{Agreement between measured semivariance and the semivariance predicted from the coordinate gradient, $G(h)$ in Equation~\ref{eq:gradcheck}. Values near 1 indicate that the gradient describes the response at that distance, values above 1 that it understates the change, and values below 1 that it overstates it. PHL LateFusion is omitted because its response is zero. 95\% bootstrap intervals are in Figure~\ref{fig:gradcheck}.}
+\label{tab:gradcheck}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{Philippines NAT} & \multicolumn{4}{c}{DHS West Africa} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Model & 1 km & 2 km & 5 km & 15 km & 1 km & 2 km & 5 km & 15 km \\
+\midrule
+LateFusion      &    -- &   -- &   -- &   -- & 1.00 & 0.98 & 0.99 & 0.99 \\
+BiasField       &  1.00 & 0.99 & 0.99 & 1.00 & 1.00 & 1.00 & 0.99 & 1.00 \\
+CoordConv       & 13.58 & 5.09 & 2.32 & 1.13 & 1.30 & 1.09 & 1.00 & 1.00 \\
+ViT-SatCLIP L10 &  1.01 & 1.02 & 1.00 & 1.00 & 1.00 & 1.00 & 1.00 & 1.01 \\
+ViT-SatCLIP L40 &  1.00 & 1.00 & 1.00 & 1.00 & 1.01 & 1.00 & 0.98 & 0.98 \\
+ViT CoordToken  &  1.01 & 0.99 & 0.88 & 0.55 & 1.02 & 1.00 & 0.99 & 0.97 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fidelity.pdf}
+\caption{Ratio of measured to gradient-predicted semivariance, $G(h)$, against coordinate error distance. The dashed line at 1 marks exact agreement, and shaded regions mark the DHS urban and rural displacement ranges. Bands are 95\% bootstrap intervals over test instances.}
+\label{fig:gradcheck}
+\end{figure}
+
+\subsection{Reliance on location and sensitivity to its error}
+\label{sec5.5}
+
+Shapley values and ablation attributed a much larger role to location than its error produced (Table~\ref{tab:reliance}). In the Philippines the location Shapley value was equivalent to 89 percent of model RMSE for CoordConv, 86 percent for ViT CoordToken and 25 percent for ViT-SatCLIP L40, yet a 5~km error moved the predictions of these models by 9.5, 16.6 and 1.4 percent respectively. In West Africa location accounted for the equivalent of 18 to 55 percent of RMSE across architectures, while a 5~km error moved predictions by between 0.2 and 3.2 percent. Shapley values and ablation compare a prediction with predictions at other locations across the study region, often hundreds of kilometres away, while coordinate error displaces it by a few kilometres, over which the regional structure these models have learned changes little.
+
+The two measures also ranked instances differently (Figure~\ref{fig:shapley}). In the Philippines the correlation between a school's location Shapley value and its semivariance at 5~km was negative for every model with a substantial coordinate response, $-0.70$ for ViT-SatCLIP L40, $-0.49$ for CoordConv and $-0.39$ for ViT CoordToken, so the schools whose predictions depended most on location were often among the least sensitive to error in it. In West Africa the correlations were weakly positive, between 0.09 and 0.20, except for BiasField at 0.51. The image and location interaction term was close to zero for LateFusion and BiasField, whose final layers combine image and location linearly, and large for CoordConv and ViT CoordToken, at 35 to 58 percent of RMSE (Appendix Table~A5). How much a prediction relies on location and how fragile it is to location error are therefore distinct properties of a model.
+
+\begin{table}[t]
+\centering
+\caption{Reliance on location against sensitivity to its error. $|\varphi_{\mathrm{loc}}|$ is the root mean square location Shapley value and Ablation the root mean square change when the location is replaced by background locations, both as a percentage of RMSE. Shift is $S(h)$ at $h = 5$~km, and $\rho$ is the Spearman correlation between instances' $|\varphi_{\mathrm{loc}}|$ and semivariance at 5~km.}
+\label{tab:reliance}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{Philippines NAT} & \multicolumn{4}{c}{DHS West Africa} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Model & $|\varphi_{\mathrm{loc}}|$ & Ablation & Shift & $\rho$ & $|\varphi_{\mathrm{loc}}|$ & Ablation & Shift & $\rho$ \\
+\midrule
+LateFusion      &  0.0 &  0.0 &  0.00 &      -- & 31.5 & 31.5 & 0.71 & $-0.17$ \\
+BiasField       &  1.1 &  1.1 &  0.06 &    0.02 & 18.0 & 18.0 & 0.22 &  0.51 \\
+CoordConv       & 88.7 & 96.1 &  9.45 & $-0.49$ & 41.9 & 66.5 & 0.87 &  0.09 \\
+ViT-SatCLIP L10 &  0.8 &  0.8 &  0.04 & $-0.18$ & 34.6 & 44.2 & 0.51 &  0.20 \\
+ViT-SatCLIP L40 & 25.5 & 25.3 &  1.37 & $-0.70$ & 54.7 & 65.1 & 1.33 &  0.19 \\
+ViT CoordToken  & 85.9 & 96.2 & 16.57 & $-0.39$ & 55.4 & 72.2 & 3.16 &  0.16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/shapley_vs_simba.pdf}
+\caption{Location Shapley value against prediction shift at 5~km for each test instance, both as a percentage of model RMSE, on logarithmic axes. The dashed line marks equal magnitude, and $\rho$ is the Spearman correlation across instances.}
+\label{fig:shapley}
+\end{figure}
+
+\subsection{Where sensitivity is concentrated}
+\label{sec5.6}
+
+No model was more sensitive at its recorded locations than at other locations in the same dataset. After Benjamini--Hochberg correction no instance was significant for any model at any distance, and before correction between 3 and 7 percent of instances fell below $p = 0.05$, close to the rate expected by chance (Appendix Table~A2). Sensitivity was nonetheless strongly structured in space (Figure~\ref{fig:maps}). Moran's $I$ of local semivariance was positive and significant for every model with a nonzero response except BiasField in the Philippines, reaching 0.82 to 0.86 for the ViT-SatCLIP models in the Philippines, 0.96 for BiasField in West Africa and 0.71 to 0.75 for LateFusion in West Africa (Appendix Table~A3). For CoordConv in the Philippines autocorrelation rose with distance, from 0.17 at 0.25~km to 0.56 at 15~km, while BiasField in the Philippines showed none at any distance, consistent with a coordinate gradient that is nearly constant across the region. Coordinate sensitivity therefore follows regional structure in each model's learned surface, so that a school or cluster is sensitive because of the region in which it lies rather than because of anything particular to its recorded coordinate. In West Africa, 31 LateFusion clusters, concentrated near the prime meridian in Ghana and C\^ote d'Ivoire, showed no change at any distance. % CHECK: explain once confirmed
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/phl_map.pdf}\\[1em]
+\includegraphics[width=\textwidth]{figures/wa_map.pdf}
+\caption{Prediction shift at a coordinate error of 2~km for each test instance, as a percentage of model RMSE, in (a) the Philippines and (b) West Africa. Hollow circles mark instances whose prediction does not change at any distance, and grey points show all dataset locations.}
+\label{fig:maps}
+\end{figure}
+% NOTE: both map panels must be regenerated at a fixed h = 2 km to match this caption.
+
+\subsection{Sensitivity and prediction error}
+\label{sec5.7}
+
+Instances with higher sensitivity had only slightly larger prediction errors (Appendix Table~A4). The Spearman correlation between local semivariance and absolute error was close to zero and not significant for models with weak coordinate pathways, such as BiasField on both datasets and ViT-SatCLIP L10 in West Africa. It was small but positive for the models with the strongest pathways, between 0.16 and 0.19 for ViT CoordToken in the Philippines and between 0.17 and 0.18 for CoordConv in West Africa beyond 1~km. Sensitivity to coordinate error was therefore only loosely related to where a model's errors were largest, a result we return to in Section~\ref{sec6.3}.
+
+% =====================================================================
+% Sections 6 Discussion and 7 Conclusion -- draft 10 Dec 2026
+% Numbers from tables on master (commit 1640047).
+% Keys marked % NEW are not yet in the .bib; % CHECK needs Heather to confirm.
+% =====================================================================
+
+\section{Discussion}
+\label{sec6}
+
+\subsection{Implications for spatially aware models on imprecise coordinates}
+\label{sec6.1}
+
+The two datasets represent two forms of coordinate error, and they led to different conclusions. School coordinates in the Philippines carry incidental geocoding error whose magnitude is undocumented and varies from place to place, and this is where sensitivity was greatest. A 2~km error moved the predictions of the two most location-dependent models by 5.6 and 7.0 percent of model error, and for CoordConv the coordinate gradient understated that effect by a factor of 5 to 14 at 1 to 2~km, within the range over which recorded school locations are commonly displaced. % CHECK: add a citation for typical school geocoding error, or soften to "at kilometre-scale distances"
+Because the error in such records is not documented, users of these models cannot bound its consequences in advance, and because sensitivity was strongly clustered by region, schools in some regions are exposed to considerably larger prediction errors than others for the same coordinate error. For datasets of this kind the change in prediction across a plausible range of error distances is the most informative quantity to report.
+
+DHS displacement, by contrast, is deliberate, documented and bounded, and its effect on the West African models was small. Even under the rural scheme no model's predictions moved by more than 2 percent of model error, and the 90th-percentile cluster moved by less than 2.5 percent. This is consistent with evidence that training on displaced survey coordinates degrades satellite-based poverty models less than might be expected \citep{burke2021using}, and extends it to models that take the displaced coordinate as an input. The bound is nonetheless specific to the models evaluated. Sensitivity varied by an order of magnitude across architectures trained on the same West African data, and the same displacement scheme applied to the Philippine models would have produced much larger changes, so whether geographic masking matters for a given model has to be established rather than assumed.
+
+The same considerations apply to how predictions are used. Poverty maps derived from satellite imagery increasingly inform the geographic targeting of social assistance \citep{smythe2023geographic} % NEW
+and are produced at resolutions of a few kilometres \citep{chi2022microestimates}, and school-level predictions inform the allocation of educational resources. When a model's prediction for a place shifts materially within the distance by which its coordinate may be wrong, the model cannot support distinctions between places at a finer scale than that distance, whatever the resolution at which its outputs are published. Reporting the expected shift relative to model error makes this limit explicit.
+
+\subsection{Guidance for practitioners}
+\label{sec6.2}
+
+Our results suggest a short sequence of checks for anyone applying a spatially aware model to data whose coordinates may be imprecise (Figure~\ref{fig:guide}). The first is whether the model uses its coordinate input at all. Permuting coordinates across test instances answers this directly, and a model that accepts coordinates without using them, as the Philippine LateFusion model did, is unaffected by coordinate error and may not need the input. The second is the range of errors to consider. Where error follows a published protocol, as for the DHS, the change in prediction can be averaged over the protocol's distribution of distances, and where error is incidental, as for school records, a plausible range of distances should be evaluated, informed where possible by a sample of locations whose true positions are known. The third is the coordinate gradient, which requires a single backward pass through the model. For every model that combined location with image features only at the output, the gradient predicted the measured change to within a few percent, but where location conditioned how the image was processed it misstated the change by up to an order of magnitude. The gradient can therefore serve as a first estimate, checked against the measured semivariance on a subsample of instances, with the change measured directly wherever the two disagree. Shapley values and ablation should not be used in place of either, since they describe how much a prediction depends on location rather than how much it changes when location is slightly wrong.
+
+Whether a given change is acceptable depends on how the predictions will be used. When predictions are used in aggregate, as in mapping or estimating regional totals, the relevant quantity is the model's overall error once coordinate error is taken into account. Because the direction of displacement is random, we assume that the shift it causes is uncorrelated with the model's existing error, so that the two combine in quadrature,
+
+\begin{equation}
+\mathrm{RMSE}_{\mathrm{adj}}(h) = \sqrt{\mathrm{RMSE}^2 + 2\bar{\gamma}(h)} .
+\label{eq:rmseadj}
+\end{equation}
+
+The assumption is reasonable for errors with no preferred direction, and it is consistent with the weak relationship between sensitivity and prediction error reported in Section~\ref{sec5.7}, though it could not be tested directly because the individual displaced predictions were not retained. Because the two terms add as squares, even substantial shifts change overall error little. A shift of 7 percent of model error, the largest we observed at 2~km, raises RMSE by only 0.24 percent, and under the DHS rural scheme no West African model's RMSE rose by more than 0.02 percent. Only at the largest distances did the ranking of models change. At 15~km, a coordinate recorded in the wrong municipality, ViT CoordToken's adjusted RMSE in the Philippines rose by 7.4 percent and fell behind CoordConv's, whose RMSE rose by 1.9 percent. For aggregate uses, coordinate error at the scale of DHS displacement or typical geocoding error therefore changes accuracy very little, and the more accurate model remains the better choice.
+
+When predictions inform decisions about individual places, such as which communities receive assistance or which schools receive additional resources, the relevant quantity is instead how many predictions move enough to change a decision. We summarize this as the share of instances whose shift exceeds a tolerance $\tau$,
+
+\begin{equation}
+P_\tau(h) = \frac{100}{N} \sum_{x} \mathbb{1}\!\left[ \sqrt{2\gamma_x(h)} > \tau \right] ,
+\label{eq:ptau}
+\end{equation}
+
+where $\tau$ is set by the application, for instance as a fraction of model error or as the margin by which predictions must clear a targeting threshold. Table~\ref{tab:tradeoff} reports $P_\tau$ for $\tau$ equal to 10 percent of RMSE. The contrast with the aggregate measure is stark. A 2~km error raised the overall RMSE of ViT CoordToken in the Philippines by only 0.24 percent, yet it moved the predictions of 9.5 percent of schools by more than a tenth of the model's typical error, and at 5~km that share rose to 37 percent. For CoordConv the corresponding shares were 6.8 and 18 percent. In West Africa, under the DHS rural scheme, no cluster moved by more than this tolerance for any model except ViT CoordToken, for which 0.3 percent of clusters did. Because shifts were concentrated in a minority of instances for the most sensitive models, $P_\tau$ can be substantial even where the average change in error is negligible, and it identifies the places for which a prediction should not be relied on without a more precise location. Where $P_\tau$ is unacceptably large, the options are those discussed in Section~\ref{sec6.4}, combining location with image features at the output, using a coarser location encoder, or training with coordinates displaced within the expected error radius, or alternatively flagging the affected places. Because sensitivity was strongly clustered by region, mapping the shift alongside the predictions shows users where this caution applies.
+
+We therefore recommend that studies applying spatially aware models to data with imprecise coordinates report, alongside accuracy, the change in prediction at the error distances relevant to their data, the error-adjusted RMSE, and the share of predictions that move by more than a tolerance appropriate to the intended use.
+
+% ---------------------------------------------------------------------
+% TABLE 7 -- trade-off (fill from tables/paper/*/paper_table7_tradeoff.csv)
+% ---------------------------------------------------------------------
+\begin{table}[t]
+\centering
+\caption{Accuracy and sensitivity together. $\Delta$RMSE is the percentage increase in RMSE once coordinate error is included (Equation~\ref{eq:rmseadj}), and $P_{0.1}$ is the percentage of instances whose prediction shifts by more than 10\% of RMSE (Equation~\ref{eq:ptau}). Philippine values are for a 2~km error and West African values for the DHS rural displacement scheme.}
+\label{tab:tradeoff}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{Philippines NAT, 2 km} & \multicolumn{3}{c}{DHS West Africa, rural scheme} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & $R^2$ & $\Delta$RMSE (\%) & $P_{0.1}$ (\%) & $R^2$ & $\Delta$RMSE (\%) & $P_{0.1}$ (\%) \\
+\midrule
+LateFusion      & 0.30 & 0.000 & 0.0 & 0.60 & 0.001 & 0.0 \\
+BiasField       & 0.18 & 0.000 & 0.0 & 0.58 & 0.000 & 0.0 \\
+CoordConv       & 0.42 & 0.157 & 6.8 & 0.62 & 0.001 & 0.0 \\
+ViT-SatCLIP L10 & 0.37 & 0.000 & 0.0 & 0.64 & 0.000 & 0.0 \\
+ViT-SatCLIP L40 & 0.32 & 0.001 & 0.0 & 0.64 & 0.003 & 0.0 \\
+ViT CoordToken  & 0.46 & 0.244 & 9.5 & 0.66 & 0.017 & 0.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------
+% FIGURE 6 -- decision guide (to be drawn; sketch agreed in chat)
+% ---------------------------------------------------------------------
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/decision_guide.pdf}
+\caption{A sequence of checks for spatially aware models applied to imprecise coordinates. Models that do not use their coordinate input are unaffected. For the rest, the coordinate gradient gives a first estimate of the change in prediction at the relevant error distances, which is measured directly where the gradient proves unreliable. Whether the change is acceptable is judged by the error-adjusted RMSE for aggregate uses and by the share of predictions moving beyond a tolerance for decisions about individual places.}
+\label{fig:guide}
+\end{figure}
+
+\subsection{Why accuracy, reliance and sensitivity diverge}
+\label{sec6.3}
+
+Three quantities that might be expected to move together did not. The first divergence, between reliance on location and sensitivity to its error, follows from the scale at which each is measured. Shapley values and ablation compare a prediction with predictions at other locations across the study region, typically hundreds of kilometres away, while coordinate error moves a prediction by a few kilometres. A model that has learned a smooth regional surface can depend heavily on location at the first scale and hardly at all at the second, which is what we observed in West Africa, where location accounted for the equivalent of 18 to 55 percent of model error by Shapley value while a 5~km displacement moved predictions by at most 3.2 percent. In the Philippines the two measures even ranked schools in opposite orders for the most location-dependent models, so an attribution map would direct attention to the places least affected by coordinate error. Attribution answers whether location matters to a prediction, and sensitivity analysis answers whether the location needs to be exact, and the two questions require separate measurements.
+
+The second divergence, between sensitivity and prediction error, has several sources. Shifts caused by kilometre-scale displacement were small relative to total prediction error for most models, so they could not account for much of the variation in error across instances. Sensitivity also describes the shape of the model's learned surface rather than the true outcome surface, and a model can vary sharply with location where the true outcome is smooth, or smoothly where it is not. More generally, training procedures that produce models of similar accuracy can produce models that behave very differently away from the observed data \citep{damour2022underspecification, fisher2019all}. % NEW keys
+The two late-fusion transformers in West Africa illustrate this directly. They reached the same $R^2$ of 0.64, yet the model with the finer location encoder was 2.7 times as sensitive to a 2~km error. Accuracy on held-out data therefore cannot stand in for a direct measurement of sensitivity.
+
+The third result, that no model was more sensitive at its recorded locations than elsewhere in its dataset while sensitivity was strongly clustered in space, indicates that coordinate sensitivity is a property of the regional structure a model has learned rather than of individual observations. This has a practical consequence. Sensitivity can be mapped and anticipated by region, so that users can identify where a model's predictions are most exposed to coordinate error, but it is not detected by asking whether particular observations stand out from their surroundings.
+
+\subsection{How architecture and encoding shape sensitivity}
+\label{sec6.4}
+
+Where location enters a model mattered more than whether the model was convolutional or transformer-based. Every model that combined location with image features only at the output, whether through concatenation or addition and whether built on a ResNet or a ViT, responded smoothly to coordinate error across 0.25 to 15~km, and its response was described by the coordinate gradient. The two models in which location conditions how the image is processed, CoordConv through additional input channels and ViT CoordToken through a token that every image patch can attend to, were the most sensitive models in the Philippines and the only models whose response departed from the gradient. CoordConv's response was flat at the recorded coordinate and changed abruptly nearby, consistent with location altering which image features the network extracts, while ViT CoordToken's levelled off at longer distances. Conditioning image processing on location is the design choice most likely to increase both accuracy and sensitivity, and the comparison between convolution and attention is secondary to it.
+
+Encoding mattered independently of architecture. The two late-fusion transformers differed only in the maximum degree of the spherical harmonic basis in their location encoder, and the finer encoder made the model 32 times as sensitive to a 2~km error in the Philippines and 2.7 times as sensitive in West Africa. A location encoder's nominal resolution is a design parameter that is rarely chosen with positional error in mind, yet it sets how much of the encoder's capacity is spent on variation at the scale at which coordinates are wrong. The Philippine LateFusion model illustrates a further point, that a model can accept a coordinate input without using it. Its coordinate branch converged to a constant during training, which accuracy alone would not reveal and which the coordinate permutation check identified immediately.
+
+Where positional error is expected, these results suggest several ways to limit sensitivity. Combining location with image features at the output rather than using it to condition image processing, and using coarser location encoders, both produced smooth and small responses in our experiments. Training data can also be augmented by displacing coordinates within the known or plausible error radius, so that the model learns predictions that vary little over that distance, and the semivariance at the relevant distance could be penalized directly during training. Each of these is likely to trade some accuracy for robustness, and the measurements used here provide a way to evaluate that trade.
+
+\subsection{Limitations and future work}
+\label{sec6.5}
+
+Several limitations qualify these findings. We held the image fixed to separate the model's response to its coordinate input from the change in what the image shows. In both of our datasets, as in most applications, imagery was extracted around the recorded coordinate, so a coordinate error also misplaces the image, and the total change in prediction combines the coordinate effect measured here with an image effect that depends on how heterogeneous the landscape is over the error distance, together with any interaction between them. Our results therefore describe the exposure to positional error that coordinate inputs add, not the total change a misplaced observation would produce. Measuring the composite effect, by extracting imagery at each displaced location, and tracing its consequences for decisions based on model predictions, such as threshold-based targeting, is a natural extension of this work.
+
+The data also impose constraints. The DHS models were trained with one image per cluster, and their labels are themselves attached to displaced coordinates. Because the urban or rural status of each cluster was not retained, we report the effect of the displacement protocol as bounds rather than as a single estimate. Imagery for the DHS data postdates some surveys by up to 19 years. For the Philippine data the true magnitude of coordinate error is unknown, so we report sensitivity across a range of distances rather than integrating over an error distribution.
+
+Finally, the experimental design limits how far the results generalize. Training, validation and test sets were split at random rather than by region, so the results describe sensitivity within the geographic range of the training data and not under transfer to new regions. Each architecture was trained with a single seed, so we cannot separate differences between architectures from differences between training runs of the same architecture. The location-randomized test is limited in power by its 100 reference locations per instance. Training multiple seeds per architecture would allow the underspecification explanation in Section~\ref{sec6.3} to be tested directly, and evaluating Earth observation foundation models that ingest location natively, spatially blocked splits and other forms of imprecise data would establish how widely these patterns hold.
+
+\section{Conclusion}
+\label{sec7}
+
+Spatially aware deep learning models are increasingly applied to data whose coordinates are imprecise, through deliberate displacement or incidental geocoding error, yet how much such error changes their predictions had not been measured. Using variogram-based sensitivity analysis on six architectures and two datasets, we found that sensitivity to coordinate error depends strongly on both architecture and data. A 2~km error moved predictions by up to 7 percent of model error for Philippine school test scores, while displacement under the DHS protocol moved predictions of West African household wealth by less than 2 percent. The most accurate model on each dataset was also the most sensitive. The extent to which a model relied on location said little about how fragile it was to location error, and the coordinate gradient described that fragility well for most models but misstated it by up to an order of magnitude where location conditioned how images were processed. Accuracy on held-out data, attribution of predictions to location and, for some architectures, the coordinate gradient therefore cannot substitute for measuring sensitivity directly. Reporting the change in prediction at the error distances relevant to a dataset, relative to model error, would allow users of spatially aware models to choose models whose sensitivity matches the precision of the coordinates they have.
+
+\section*{Acknowledgments}
+% Removed to maintain author anonymity.
+The authors acknowledge Research Computing at Arizona State University for providing HPC and storage resources that have contributed to the research results reported within this paper \citep{jennewein2023sol}. The authors also acknowledge William \& Mary Research Computing for providing computational resources and technical support that have contributed to the results reported within this article.
+
+
+\section*{Disclosure statement}
+
+The authors declare no potential conflict of interests.
+
+\section*{Funding}
+
+None reported.
+
+\section*{Data and Code Availability}
+The data that support the USAID DHS findings of this study are available from the DHS Program (www.dhsprogram.com). Restrictions apply to the availability of these data, which were used under license for this study. Data are available at www.dhsprogram.com with the permission of the DHS Program, subject to registration and approval of a data access request. \\
+The data that support the Philippines National Achievement Exam score findings of this study are available in the private repository below. Data are available for the school coordinates and their associated NAT scores, but Planet Basemaps Imagery cannot be shared. Imagery is available at https://www.planet.com/ with the permission of the Planet Labs, subject to registration and approval of a data access request. \\
+Code and data available at: https://figshare.com/s/c364dd813069a66fcece.
+
+
+\section*{Declaration of generative AI use}
+The authors used a Claude to assist with copyediting of the manuscript text, reference management, and coding assistance.
+
+\section*{CRediT authorship contribution statement}
+\textbf{HB:} Conceptualization, Data Curation, Methodology, Software, Formal analysis, Investigation, Data curation, Writing -- review \& editing, Resources \textbf{DR:} Conceptualization, Methodology, Writing -- review \& editing, Resources, Supervision.
+
+
+\section{References}
+
+
+\bibliographystyle{tfv}
+\bibliography{interacttfvsample}
+
+
+\end{document}
