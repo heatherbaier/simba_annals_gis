@@ -13,6 +13,7 @@
 \usepackage{textgreek}
 \usepackage{multirow}
 
+\usepackage{float}% Keeps figures where they appear in the text ([H])
 \usepackage{natbib}% Citation support using natbib.sty
 % \bibpunct[, ]{(}{)}{,}{a}{}{,}% Citation support using natbib.sty
 \bibpunct[, ]{(}{)}{;}{a}{}{,}
@@ -235,7 +236,7 @@ Precision & float32, TF32 disabled \\
 % ---------------------------------------------------------------------
 % FIGURE 1 -- schematic (to be drawn)
 % ---------------------------------------------------------------------
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/schematic.pdf}
 \caption{Measuring sensitivity to coordinate error. (a) For each test instance the image is held fixed and the coordinate is moved a distance $h$ along random bearings. (b) Half the mean squared change in prediction at each distance gives the local semivariance $\gamma_x(h)$, reported as a shift relative to model error. (c) The coordinate gradient predicts a shift proportional to distance, which matches the measured shift when the prediction surface is smooth and misses it when the surface changes abruptly near the recorded coordinate.}
@@ -367,9 +368,9 @@ Figure~\ref{fig:variograms} shows the prediction shift $S(h)$ for every model as
 
 Two further patterns held on both datasets. First, the most accurate model, ViT CoordToken, was also the most sensitive, so higher accuracy came with greater sensitivity to coordinate error rather than less. Second, encoding alone changed sensitivity substantially. ViT-SatCLIP L10 and L40 share an architecture and differ only in the resolution of their location encoder, yet at 2~km L40 shifted by about 32 times as much as L10 in the Philippines (0.55 against 0.017 percent) and by 2.7 times as much in West Africa (0.54 against 0.20 percent). Every curve increased steadily with distance, and the bootstrap intervals were narrow relative to the differences between models. Full semivariance values are reported in Appendix Table~A1.
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{figures/variograms.pdf}
+\includegraphics[width=\textwidth]{figures/variograms.png}
 \caption{Prediction shift $S(h)$ against coordinate error distance $h$, as a percentage of model RMSE, on logarithmic axes, with 95\% bootstrap bands over test instances. Dotted lines mark 2 and 5~km, the maximum DHS displacements for urban and rural clusters. PHL LateFusion is not drawn because its shift is zero at every distance.}
 \label{fig:variograms}
 \end{figure}
@@ -427,9 +428,9 @@ ViT CoordToken  &  1.01 & 0.99 & 0.88 & 0.55 & 1.02 & 1.00 & 0.99 & 0.97 \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{figures/fidelity.pdf}
+\includegraphics[width=\textwidth]{figures/fidelity.png}
 \caption{Ratio of measured to gradient-predicted semivariance, $G(h)$, against coordinate error distance. The dashed line at 1 marks exact agreement, and shaded regions mark the DHS urban and rural displacement ranges. Bands are 95\% bootstrap intervals over test instances.}
 \label{fig:gradcheck}
 \end{figure}
@@ -461,9 +462,9 @@ ViT CoordToken  & 85.9 & 96.2 & 16.57 & $-0.39$ & 55.4 & 72.2 & 3.16 &  0.16 \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.85\textwidth]{figures/shapley_vs_simba.pdf}
+\includegraphics[width=0.85\textwidth]{figures/shapley_vs_simba.png}
 \caption{Location Shapley value against prediction shift at 5~km for each test instance, both as a percentage of model RMSE, on logarithmic axes. The dashed line marks equal magnitude, and $\rho$ is the Spearman correlation across instances.}
 \label{fig:shapley}
 \end{figure}
@@ -473,10 +474,10 @@ ViT CoordToken  & 85.9 & 96.2 & 16.57 & $-0.39$ & 55.4 & 72.2 & 3.16 &  0.16 \\
 
 No model was more sensitive at its recorded locations than at other locations in the same dataset. After Benjamini--Hochberg correction no instance was significant for any model at any distance, and before correction between 3 and 7 percent of instances fell below $p = 0.05$, close to the rate expected by chance (Appendix Table~A2). Sensitivity was nonetheless strongly structured in space (Figure~\ref{fig:maps}). Moran's $I$ of local semivariance was positive and significant for every model with a nonzero response except BiasField in the Philippines, reaching 0.82 to 0.86 for the ViT-SatCLIP models in the Philippines, 0.96 for BiasField in West Africa and 0.71 to 0.75 for LateFusion in West Africa (Appendix Table~A3). For CoordConv in the Philippines autocorrelation rose with distance, from 0.17 at 0.25~km to 0.56 at 15~km, while BiasField in the Philippines showed none at any distance, consistent with a coordinate gradient that is nearly constant across the region. Coordinate sensitivity therefore follows regional structure in each model's learned surface, so that a school or cluster is sensitive because of the region in which it lies rather than because of anything particular to its recorded coordinate. In West Africa, 31 LateFusion clusters, concentrated near the prime meridian in Ghana and C\^ote d'Ivoire, showed no change at any distance. % CHECK: explain once confirmed
 
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{figures/phl_map.pdf}\\[1em]
-\includegraphics[width=\textwidth]{figures/wa_map.pdf}
+\includegraphics[width=\textwidth]{figures/phl_map.png}\\[1em]
+\includegraphics[width=\textwidth]{figures/wa_map.png}
 \caption{Prediction shift at a coordinate error of 2~km for each test instance, as a percentage of model RMSE, in (a) the Philippines and (b) West Africa. Hollow circles mark instances whose prediction does not change at any distance, and grey points show all dataset locations.}
 \label{fig:maps}
 \end{figure}
@@ -584,7 +585,7 @@ Whether the change is acceptable then depends on the intended use, judged by the
 % ---------------------------------------------------------------------
 % FIGURE 6 -- decision guide (figures/decision_guide.pdf; editable decision_guide.pptx)
 % ---------------------------------------------------------------------
-\begin{figure}[t]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.8\textwidth]{figures/decision_guide.pdf}
 \caption{A sequence of checks for spatially aware models applied to data with imprecise coordinates. Models without a coordinate input are affected only through their imagery, and models that do not use their coordinates can be replaced by an image-only model. For the rest, the coordinate gradient gives a first estimate of the change in prediction at the relevant error distances, which is measured directly where the gradient proves unreliable. Whether the change is acceptable is judged by the error-adjusted RMSE for aggregate uses and by the share of predictions moving beyond a tolerance $\tau$ for decisions about individual places. A model changed to reduce its sensitivity is evaluated again.}
